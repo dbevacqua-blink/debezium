@@ -705,6 +705,12 @@ public abstract class BinlogStreamingChangeEventSource<P extends BinlogPartition
      * Handle the supplied event with a {@link RotateEventData} that signals the logs are being rotated. This
      * means that either the server was restarted, or the binlog has transitioned to a new file. In either case,
      * subsequent table numbers will be different from those seen to this point.
+     * <p>
+     * The server also sends a fake ROTATE event (timestamp 0) at the start of every binlog dump, naming the
+     * file the client asked for. That includes a reconnect part-way through a statement (e.g. by the keepalive
+     * thread), whose remaining rows events have no TABLE_MAP before them on the new connection. The table
+     * numbers are still valid then, so the mappings are kept, as the client's deserializer keeps its
+     * TABLE_MAP cache (DBZ-5126).
      *
      * @param event the database change data event to be processed; may not be null
      */
@@ -712,7 +718,9 @@ public abstract class BinlogStreamingChangeEventSource<P extends BinlogPartition
         LOGGER.debug("Rotating logs: {}", event);
         RotateEventData command = unwrapData(event);
         assert command != null;
-        schema.clearTableMappings();
+        if (event.getHeader().getTimestamp() != 0) {
+            schema.clearTableMappings();
+        }
     }
 
     /**
