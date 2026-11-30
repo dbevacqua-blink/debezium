@@ -1073,6 +1073,15 @@ public abstract class BinlogStreamingChangeEventSource<P extends BinlogPartition
                 else if (eventData instanceof DeleteRowsEventData) {
                     tableId = schema.getExcludeTableId(((DeleteRowsEventData) eventData).getTableId());
                 }
+                if (tableId == null && operation != null) {
+                    // Every TABLE_MAP maps its table number to an included or an excluded table, so a rows event
+                    // whose table number is in neither missed its TABLE_MAP. Its table may well be captured:
+                    // dropping it as filtered would lose its rows silently.
+                    final EventHeaderV4 eventHeader = event.getHeader();
+                    throw new DebeziumException("Received " + eventHeader.getEventType() + " event with no TABLE_MAP for its table number at "
+                            + offsetContext.getSource().binlogFilename() + ":" + eventHeader.getPosition()
+                            + "; the table number mappings were cleared part-way through a statement");
+                }
             }
             LOGGER.trace("Filtered {} event for {}", event.getHeader().getEventType(), tableId);
             metrics.onFilteredEvent(partition, "source = " + tableId, operation);
